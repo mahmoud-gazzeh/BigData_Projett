@@ -1,0 +1,142 @@
+version: "3.8"
+
+services:
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: namenode
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    env_file:
+      - ./hadoop.env
+    environment:
+      - CLUSTER_NAME=football
+    volumes:
+      - namenode:/hadoop/dfs/name
+    networks:
+      - bdnet
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode
+    ports:
+      - "9864:9864"
+    env_file:
+      - ./hadoop.env
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870
+    volumes:
+      - datanode:/hadoop/dfs/data
+    networks:
+      - bdnet
+
+  resourcemanager:
+    image: bde2020/hadoop-resourcemanager:2.0.0-hadoop3.2.1-java8
+    container_name: resourcemanager
+    ports:
+      - "8088:8088"
+    env_file:
+      - ./hadoop.env
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870 datanode:9864
+    networks:
+      - bdnet
+
+  nodemanager:
+    image: bde2020/hadoop-nodemanager:2.0.0-hadoop3.2.1-java8
+    container_name: nodemanager
+    env_file:
+      - ./hadoop.env
+    environment:
+      - SERVICE_PRECONDITION=resourcemanager:8088
+    ports:
+      - "8042:8042"
+    networks:
+      - bdnet
+
+  historyserver:
+    image: bde2020/hadoop-historyserver:2.0.0-hadoop3.2.1-java8
+    container_name: historyserver
+    ports:
+      - "8188:8188"
+    env_file:
+      - ./hadoop.env
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870 datanode:9864 resourcemanager:8088
+    volumes:
+      - historyserver:/hadoop/yarn/timeline
+    networks:
+      - bdnet
+
+  spark-client:
+    image: bde2020/spark-submit:3.1.1-hadoop3.2
+    container_name: spark-client
+    depends_on:
+      - namenode
+      - datanode
+      - resourcemanager
+      - nodemanager
+    environment:
+      - HADOOP_CONF_DIR=/etc/hadoop
+      - YARN_CONF_DIR=/etc/hadoop
+      - SPARK_DRIVER_BIND_ADDRESS=0.0.0.0
+    ports:
+      - "4040-4050:4040-4050"
+    volumes:
+      - "..:/app"
+      - "./yarn-site.xml:/etc/hadoop/yarn-site.xml:ro"
+      - "./core-site.xml:/etc/hadoop/core-site.xml:ro"
+      - "./hdfs-site.xml:/etc/hadoop/hdfs-site.xml:ro"
+    working_dir: /app
+    entrypoint: ["bash", "-lc", "sleep infinity"]
+    networks:
+      - bdnet
+
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    environment:
+      POSTGRES_DB: football
+      POSTGRES_USER: football
+      POSTGRES_PASSWORD: football
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - bdnet
+
+  outputs-server:
+    image: nginx:alpine
+    container_name: outputs-server
+    ports:
+      - "8081:80"
+    volumes:
+      - "../outputs:/usr/share/nginx/html:ro"
+    networks:
+      - bdnet
+
+  grafana:
+    image: grafana/grafana
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    # Tu peux garder CSV si tu veux encore lire des fichiers,
+    # mais pour PostgreSQL ce n'est pas nécessaire.
+    environment:
+      - GF_INSTALL_PLUGINS=marcusolsson-csv-datasource
+    volumes:
+      - grafana_data:/var/lib/grafana
+    networks:
+      - bdnet
+    restart: unless-stopped
+
+networks:
+  bdnet:
+
+volumes:
+  namenode:
+  datanode:
+  historyserver:
+  grafana_data:
+  postgres_data:
